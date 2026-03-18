@@ -1,6 +1,7 @@
 require('dotenv').config();
 const app = require('./app');
 const { Pool } = require('pg');
+const bcrypt = require('bcrypt');
 
 const PORT = process.env.PORT || 3000;
 
@@ -57,9 +58,38 @@ async function initDB() {
   console.log('✅ DB initialized');
 }
 
+async function ensureDefaultAdmin() {
+  const username = process.env.ADMIN_DEFAULT_USER || 'admin';
+  const password = process.env.ADMIN_DEFAULT_PASS || 'admin123';
+
+  const existing = await pool.query(
+    'SELECT id FROM users WHERE username = $1 LIMIT 1',
+    [username]
+  );
+
+  if (existing.rows.length > 0) {
+    console.log('✅ Default admin already exists');
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  await pool.query(
+    `INSERT INTO users
+      (username, password_hash, role, status, first_login_at, expire_at)
+     VALUES
+      ($1, $2, 'admin', 'active', NOW(), NOW() + INTERVAL '10 years')`,
+    [username, passwordHash]
+  );
+
+  console.log('✅ Default admin created');
+}
+
 (async () => {
   try {
     await initDB();
+    await ensureDefaultAdmin();
+
     app.listen(PORT, () => {
       console.log(`FH-Extension v5.1 backend running on port ${PORT}`);
     });
